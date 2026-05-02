@@ -1,0 +1,71 @@
+[project]
+name = "tahmo"
+version = "0.1.0"
+description = "TAHMO Incoming Solar Radiation Prediction Challenge"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    # Core data
+    "pandas>=2.2",
+    "polars>=1.0",
+    "numpy>=1.26",
+    "pyarrow>=16.0",
+    # ML
+    "scikit-learn>=1.5",
+    "lightgbm>=4.5",
+    "xgboost>=2.1",
+    "catboost>=1.2",
+    # Solar physics — the most important domain library here
+    "pvlib>=0.11",
+    # Geospatial / time
+    "timezonefinder>=6.5",
+    # Config / logging
+    "pyyaml>=6.0",
+    "loguru>=0.7",
+    "tqdm>=4.66",
+    "joblib>=1.4",
+]
+
+[project.optional-dependencies]
+notebook = [
+    "jupyter>=1.0",
+    "ipykernel>=6.29",
+    "matplotlib>=3.9",
+    "seaborn>=0.13",
+    "plotly>=5.24",
+]
+dl = [
+    "torch>=2.4",
+    "darts>=0.31",
+]
+geo = [
+    "xarray>=2024.6",
+    "netcdf4>=1.7",
+    "cdsapi>=0.7",       # ERA5 reanalysis from Copernicus
+]
+dev = [
+    "ruff>=0.6",
+    "pytest>=8.3",
+    "pre-commit>=3.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tahmo"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+extend-exclude = ["tahmo_starter_notebook.ipynb"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["E501"]  # line length handled by formatter
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

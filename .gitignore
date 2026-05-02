@@ -1,0 +1,55 @@
+# --- Data and outputs (never commit) ---
+data/raw/*
+data/interim/*
+data/processed/*
+!data/raw/.gitkeep
+!data/interim/.gitkeep
+!data/processed/.gitkeep
+
+submissions/*
+!submissions/.gitkeep
+
+models/
+artifacts/
+mlruns/
+wandb/
+.cache/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+build/
+dist/
+
+# --- Virtual envs ---
+.venv/
+venv/
+env/
+
+# --- uv lock is committed; uv cache is not ---
+.uv-cache/
+
+# --- Notebooks ---
+*.ipynb_checkpoints
+
+# --- IDE ---
+.vscode/*
+!.vscode/settings.json.example
+.idea/
+*.swp
+
+# --- OS ---
+.DS_Store
+Thumbs.db
+
+# --- Secrets ---
+.env
+.env.local
+*.key
+secrets/
