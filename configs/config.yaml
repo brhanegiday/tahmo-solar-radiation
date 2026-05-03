@@ -37,6 +37,7 @@ features:
   weather_interactions: true    # humidity×temp, rainfall rollsums, diurnal_temp_range
   sensor_age: true              # days/hours since first observation per station
   clearsky_ratio: true          # per-station overall clearsky ratio (global safe version)
+  station_month_clearsky_ratio: true  # per-station × calendar-month ratio (even months interpolated)
   station_metadata: true
 
 # LightGBM baseline

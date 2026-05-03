@@ -88,3 +88,45 @@ def competition_score(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, float
     a = abs_mbe(y_true, y_pred)
     r = rmse(y_true, y_pred)
     return {"abs_mbe": a, "rmse": r, "weighted": 0.5 * a + 0.5 * r}
+
+
+def per_station_score(
+    df: pd.DataFrame,
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    station_col: str = "station",
+) -> dict:
+    """Per-station |MBE| and RMSE, averaged across stations.
+
+    The Zindi leaderboard scores per station first, then averages — this
+    prevents a large positive bias at one station cancelling a negative
+    bias at another. Use this as the primary local estimate before submitting.
+
+    Returns a dict with:
+      - per_station_abs_mbe : mean of per-station |MBE|
+      - per_station_rmse    : mean of per-station RMSE
+      - per_station_weighted: 0.5 * per_station_abs_mbe + 0.5 * per_station_rmse
+      - global_abs_mbe / global_rmse: flat global metrics for comparison
+      - detail              : DataFrame with one row per station
+    """
+    stations = df[station_col].to_numpy()
+    records = []
+    for sid in sorted(set(stations)):
+        mask = stations == sid
+        yt, yp = y_true[mask], y_pred[mask]
+        m = float(np.mean(yp - yt))
+        r = float(np.sqrt(np.mean((yp - yt) ** 2)))
+        records.append({"station": sid, "mbe": m, "abs_mbe": abs(m), "rmse": r, "n": int(mask.sum())})
+
+    detail = pd.DataFrame(records).set_index("station")
+    mean_abs_mbe = float(detail["abs_mbe"].mean())
+    mean_rmse    = float(detail["rmse"].mean())
+
+    return {
+        "per_station_abs_mbe" : mean_abs_mbe,
+        "per_station_rmse"    : mean_rmse,
+        "per_station_weighted": 0.5 * mean_abs_mbe + 0.5 * mean_rmse,
+        "global_abs_mbe"      : abs(float(np.mean(y_pred - y_true))),
+        "global_rmse"         : float(np.sqrt(np.mean((y_pred - y_true) ** 2))),
+        "detail"              : detail,
+    }

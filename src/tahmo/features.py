@@ -300,6 +300,62 @@ def add_station_overall_clearsky_ratio(
     return df
 
 
+def add_station_month_clearsky_ratio(
+    df: pd.DataFrame,
+    station_col: str,
+    target_col: str,
+    ts_col: str = "timestamp",
+    split_col: str = "__split__",
+    min_ghi: float = MIN_CLEARSKY_GHI,
+) -> pd.DataFrame:
+    """Per-station × calendar-month clearsky ratio as a static feature.
+
+    Odd months: computed directly from training daytime rows.
+    Even months: average of the two neighboring odd months (e.g. Feb = mean(Jan, Mar)).
+    This lets the model see seasonal cloud climatology per station without leaking
+    even-month targets (which don't exist in training data).
+    """
+    df = df.copy()
+    train_rows = df[split_col] == "train"
+    df["_month"] = pd.to_datetime(df[ts_col]).dt.month
+
+    sub = df.loc[
+        train_rows
+        & (df["is_daytime"] == 1)
+        & (df["clearsky_ghi"] > min_ghi)
+        & df[target_col].notna()
+    ]
+    sub_month = pd.to_datetime(sub[ts_col]).dt.month
+    ratio = sub[target_col] / sub["clearsky_ghi"]
+
+    sm = ratio.groupby([sub[station_col], sub_month]).mean().unstack(level=1)
+    sm.columns = sm.columns.astype(int)
+
+    # Interpolate even months from neighboring odd months
+    for even_m, (lo, hi) in {2: (1, 3), 4: (3, 5), 6: (5, 7), 8: (7, 9), 10: (9, 11), 12: (11, 1)}.items():
+        lo_col = sm[lo] if lo in sm.columns else pd.Series(np.nan, index=sm.index)
+        hi_col = sm[hi] if hi in sm.columns else pd.Series(np.nan, index=sm.index)
+        avg = (lo_col + hi_col) / 2
+        sm[even_m] = avg.fillna(lo_col).fillna(hi_col)
+
+    # Melt to (station, month) → ratio for merge
+    sm_long = sm.stack(future_stack=True).rename("station_month_clearsky_ratio").reset_index()
+    sm_long.columns = [station_col, "_month", "station_month_clearsky_ratio"]
+    sm_long["_month"] = sm_long["_month"].astype(int)
+
+    df = df.merge(sm_long, on=[station_col, "_month"], how="left")
+    df = df.drop(columns=["_month"])
+
+    n_null = int(df["station_month_clearsky_ratio"].isna().sum())
+    logger.info(
+        f"station_month_clearsky_ratio: "
+        f"mean={df['station_month_clearsky_ratio'].mean():.3f}, "
+        f"std={df['station_month_clearsky_ratio'].std():.3f}, "
+        f"nulls={n_null}"
+    )
+    return df
+
+
 # --------------------------------------------------------------------------
 # Main entry point
 # --------------------------------------------------------------------------
@@ -374,6 +430,14 @@ def build_features(cfg: dict[str, Any] | None = None) -> pd.DataFrame:
             full,
             station_col=cols["station_id"],
             target_col=cols["target"],
+        )
+
+    if feat_cfg.get("station_month_clearsky_ratio", True):
+        full = add_station_month_clearsky_ratio(
+            full,
+            station_col=cols["station_id"],
+            target_col=cols["target"],
+            ts_col=cols["timestamp"],
         )
 
     out_path = paths(cfg).processed / "features.parquet"

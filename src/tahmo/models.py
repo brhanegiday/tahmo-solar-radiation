@@ -16,7 +16,7 @@ import pandas as pd
 from loguru import logger
 
 from tahmo.utils import load_config, paths, set_seed
-from tahmo.validation import competition_score, leave_one_odd_month_out
+from tahmo.validation import competition_score, leave_one_odd_month_out, per_station_score
 
 # --------------------------------------------------------------------------
 # Feature selection helpers
@@ -167,6 +167,15 @@ def train_lgbm(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         f"RMSE={overall['rmse']:.4f} weighted={overall['weighted']:.4f}"
     )
 
+    # Per-station OOF score — mirrors the Zindi leaderboard aggregation
+    ps = per_station_score(train_df[mask], y[mask], oof[mask], station_col=station_col)
+    logger.success(
+        f"OOF per-station | |MBE|={ps['per_station_abs_mbe']:.4f} "
+        f"RMSE={ps['per_station_rmse']:.4f} "
+        f"weighted={ps['per_station_weighted']:.4f}  ← local leaderboard estimate"
+    )
+    logger.info("\n" + ps["detail"].to_string())
+
     artifacts_dir = paths(cfg).root / "artifacts"
     artifacts_dir.mkdir(exist_ok=True)
     joblib.dump(
@@ -177,6 +186,8 @@ def train_lgbm(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
             "oof": oof,
             "fold_scores": fold_scores,
             "overall_score": overall,
+            "per_station_score": {k: v for k, v in ps.items() if k != "detail"},
+            "station_oof_bias": ps["detail"]["mbe"],  # Series[station → mean(pred-true)]
             "config": cfg,
         },
         artifacts_dir / "lgbm_baseline.joblib",
@@ -188,6 +199,7 @@ def train_lgbm(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         "oof": oof,
         "fold_scores": fold_scores,
         "overall_score": overall,
+        "per_station_score": ps,
     }
 
 

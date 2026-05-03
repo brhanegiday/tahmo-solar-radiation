@@ -29,40 +29,50 @@ def predict_submission(cfg: dict[str, Any] | None = None) -> pd.DataFrame:
     models = artifacts["models"]
     feat_cols = artifacts["feat_cols"]
     cat_cols = artifacts["cat_cols"]
+    station_oof_bias = artifacts.get("station_oof_bias")  # Series[station → mean(pred-true)]
 
     feat_path = paths(cfg).processed / "features.parquet"
     full = pd.read_parquet(feat_path)
+    train_df = full.loc[full["__split__"] == "train"].reset_index(drop=True)
     test_df = full.loc[full["__split__"] == "test"].reset_index(drop=True)
+
+    station_col = cfg["columns"]["station_id"]
+    target_col = cfg["columns"]["target"]
 
     X_test = test_df[feat_cols].copy()
     for c in cat_cols:
         X_test[c] = X_test[c].astype("category")
 
-    # Add fold-aware feature: station_month_clearsky_ratio from all training data
+    # Add station_month_clearsky_ratio (from all training data — matches CV validation setup)
     from tahmo.features import compute_station_clearsky_ratios
-
-    train_df = full.loc[full["__split__"] == "train"]
-    station_col = cfg["columns"]["station_id"]
-    target_col = cfg["columns"]["target"]
     station_ratios = compute_station_clearsky_ratios(train_df, station_col, target_col)
     X_test["station_month_clearsky_ratio"] = test_df[station_col].map(station_ratios)
 
-    # Average predictions across fold models (a simple blended ensemble)
+    # Average predictions across fold models
     preds = np.zeros(len(X_test), dtype=np.float64)
     for m in models:
         preds += m.predict(X_test, num_iteration=m.best_iteration)
     preds /= len(models)
 
-    # Clip to [0, ∞) — negative radiation is physically impossible.
-    clearsky = test_df["clearsky_ghi"].to_numpy()
-    n_clipped_0 = int(np.sum(preds < 0))
-    n_above_cs = int(np.sum(preds > clearsky))
-    preds = np.clip(preds, 0, None)
+    logger.info(f"Raw preds: mean={preds.mean():.2f}, min={preds.min():.2f}, max={preds.max():.2f}")
+    logger.info(f"  negatives={int((preds < 0).sum())}, above clearsky={int((preds > test_df['clearsky_ghi'].to_numpy()).sum())}")
 
-    logger.info(f"Clipped {n_clipped_0} predictions below 0")
-    logger.info(f"{n_above_cs} predictions exceed clearsky_ghi (not clipped)")
+    # Per-station bias correction: subtract OOF signed MBE per station.
+    # station_oof_bias = mean(pred - true), so subtracting removes systematic error.
+    # No clip to 0 — negatives help balance global MBE on the leaderboard.
+    test_stations = test_df[station_col].to_numpy()
+    if station_oof_bias is not None:
+        n_corrected = 0
+        for sid, bias in station_oof_bias.items():
+            st_mask = test_stations == sid
+            preds[st_mask] -= bias
+            n_corrected += int(st_mask.sum())
+        logger.info(f"Applied per-station bias correction to {n_corrected:,} rows ({len(station_oof_bias)} stations)")
+        logger.info(f"After correction: mean={preds.mean():.2f}, negatives={int((preds < 0).sum())}")
+    else:
+        logger.warning("No station_oof_bias in artifacts — skipping bias correction. Re-run `make train`.")
 
-    # Map predictions to the sample-submission ID order so we can't drift.
+    # Map predictions to the sample-submission ID order
     sample = load_sample_submission(cfg)
     id_col = cfg["columns"]["id"]
     if id_col not in test_df.columns:
